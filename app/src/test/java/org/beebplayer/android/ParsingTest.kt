@@ -53,8 +53,11 @@ class ParsingTest {
         val b = Programme("m0000002", "Show", series = "Series 1", position = 2)
         val c = Programme("m0000003", "Show", series = "Series 2", position = 1)
         val s = Programme("m0000004", "Show")
-        val result = Parsing.newestFirst(Parsing.ordered(listOf(a, b, c, s)))
+        val result = Parsing.arranged(Parsing.ordered(listOf(a, b, c, s)))
         assertEquals(listOf("Series 2", "Series 1", "Episodes"), result.keys.toList())
         assertEquals(listOf(b, a), result.getValue("Series 1"))
+        val oldest = Parsing.arranged(Parsing.ordered(listOf(a, b, c, s)), newestFirst = false)
+        assertEquals(listOf("Series 1", "Series 2", "Episodes"), oldest.keys.toList())
+        assertEquals(listOf(a, b), oldest.getValue("Series 1"))
     }
 }
