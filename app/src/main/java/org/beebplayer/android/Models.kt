@@ -114,5 +114,11 @@ object Parsing {
         fun series(p: Programme) = Regex("(?:Series|Season)\\s+(\\d+)", RegexOption.IGNORE_CASE).find(p.series)?.groupValues?.get(1)?.toIntOrNull() ?: Int.MAX_VALUE
         return items.sortedWith(compareBy<Programme> { series(it) }.thenBy { it.series }.thenBy { if (it.position > 0) it.position else Int.MAX_VALUE }.thenBy { it.date }.thenBy { it.subtitle })
     }
+    fun newestFirst(items: List<Programme>): Map<String, List<Programme>> {
+        val groups = items.groupBy { it.series }
+        val numbered = Regex("(?:Series|Season)\\s+\\d+", RegexOption.IGNORE_CASE)
+        val keys = groups.keys.filter { numbered.containsMatchIn(it) }.reversed() + groups.keys.filterNot { numbered.containsMatchIn(it) }
+        return keys.associateWith { groups.getValue(it).reversed() }
+    }
     fun finished(position: Long, duration: Long, ended: Boolean) = ended || (duration > 0 && position >= duration * .95 && duration - position <= 120_000)
 }
