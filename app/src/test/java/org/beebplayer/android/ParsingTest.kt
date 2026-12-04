@@ -48,4 +48,16 @@ class ParsingTest {
         assertTrue(Parsing.finished(3_500_000, 3_600_000, false)); assertFalse(Parsing.finished(3_000_000, 3_600_000, false))
         assertTrue(Parsing.finished(1000, 3600000, true)); assertFalse(Parsing.finished(0, 0, false))
     }
+    @Test fun newestFirstReversesSeriesAndEpisodesButKeepsSpecialsLast() {
+        val a = Programme("m0000001", "Show", series = "Series 1", position = 1)
+        val b = Programme("m0000002", "Show", series = "Series 1", position = 2)
+        val c = Programme("m0000003", "Show", series = "Series 2", position = 1)
+        val s = Programme("m0000004", "Show")
+        val result = Parsing.arranged(Parsing.ordered(listOf(a, b, c, s)))
+        assertEquals(listOf("Series 2", "Series 1", "Episodes"), result.keys.toList())
+        assertEquals(listOf(b, a), result.getValue("Series 1"))
+        val oldest = Parsing.arranged(Parsing.ordered(listOf(a, b, c, s)), newestFirst = false)
+        assertEquals(listOf("Series 1", "Series 2", "Episodes"), oldest.keys.toList())
+        assertEquals(listOf(a, b), oldest.getValue("Series 1"))
+    }
 }

@@ -28,6 +28,12 @@ class LocalStore(context: Context) {
         prefs.edit().putString("history", JSONArray(all.take(40).map { it.json() }).toString()).apply()
     }
     fun remove(showId: String) { prefs.edit().putString("history", JSONArray(history().filterNot { it.episode.showId == showId }.map { it.json() }).toString()).apply() }
+    fun oldestFirst(showId: String) = prefs.getStringSet("oldestFirstShows", emptySet())!!.contains(showId)
+    fun oldestFirst(showId: String, value: Boolean) {
+        val all = prefs.getStringSet("oldestFirstShows", emptySet())!!.toMutableSet()
+        if (value) all.add(showId) else all.remove(showId)
+        prefs.edit().putStringSet("oldestFirstShows", all).apply()
+    }
     fun autoCaptions() = prefs.getBoolean("captionsOnRewind", true)
     fun autoCaptions(value: Boolean) { prefs.edit().putBoolean("captionsOnRewind", value).apply() }
 }

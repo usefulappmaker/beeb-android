@@ -402,7 +402,9 @@ class MainActivity : ComponentActivity() {
             pageHeader.addView(bookmark, LinearLayout.LayoutParams(dp(48), dp(48)))
             if (episodes.isEmpty()) content.addView(label("No episodes available.", 20f))
             val episodeHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            val groups = episodes.groupBy { it.series }
+            val seriesHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val orderKey = episodes.firstOrNull()?.showId ?: show.id
+            var newestFirst = !store.oldestFirst(orderKey)
             fun showSeries(items: List<Programme>, page: Int = 1) {
                 episodeHost.removeAllViews()
                 val previous = content; content = episodeHost
@@ -413,29 +415,42 @@ class MainActivity : ComponentActivity() {
                     episode(p, next)
                 }; content = previous
             }
-            if (groups.size > 1) {
-                val line = LinearLayout(this).apply { setPadding(0, dp(8), 0, dp(12)) }
-                var selected = groups.keys.first()
-                fun updateSeries() {
-                    for (i in 0 until line.childCount) (line.getChildAt(i) as TextView).apply {
-                        val active = tag == selected
-                        setTextColor(if (active) ink else if (hasFocus()) Color.WHITE else 0xFFB6B2C0.toInt())
-                        background = GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(if (active) Color.WHITE else if (hasFocus()) 0xFF393640.toInt() else Color.TRANSPARENT) }
+            fun buildSeries() {
+                seriesHost.removeAllViews()
+                val groups = Parsing.arranged(episodes, newestFirst)
+                if (groups.size > 1) {
+                    val line = LinearLayout(this).apply { setPadding(0, dp(8), 0, dp(12)) }
+                    var selected = groups.keys.first()
+                    fun updateSeries() {
+                        for (i in 0 until line.childCount) (line.getChildAt(i) as TextView).apply {
+                            val active = tag == selected
+                            setTextColor(if (active) ink else if (hasFocus()) Color.WHITE else 0xFFB6B2C0.toInt())
+                            background = GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(if (active) Color.WHITE else if (hasFocus()) 0xFF393640.toInt() else Color.TRANSPARENT) }
+                        }
                     }
-                }
-                groups.forEach { (title, items) ->
-                    val tab = TextView(this).apply {
-                        tag = title; text = if (title == "Episodes") "Specials" else title; textSize = 17f; gravity = Gravity.CENTER; isFocusable = true
-                        setPadding(dp(22), dp(10), dp(22), dp(10))
-                        setOnFocusChangeListener { _, _ -> updateSeries() }
-                        setOnClickListener { selected = title; updateSeries(); showSeries(items) }
+                    groups.forEach { (title, items) ->
+                        val tab = TextView(this).apply {
+                            tag = title; text = if (title == "Episodes") "Specials" else title; textSize = 17f; gravity = Gravity.CENTER; isFocusable = true
+                            setPadding(dp(22), dp(10), dp(22), dp(10))
+                            setOnFocusChangeListener { _, _ -> updateSeries() }
+                            setOnClickListener { selected = title; updateSeries(); showSeries(items) }
+                        }
+                        line.addView(tab, LinearLayout.LayoutParams(-2, dp(44)).apply { marginEnd = dp(10) })
                     }
-                    line.addView(tab, LinearLayout.LayoutParams(-2, dp(44)).apply { marginEnd = dp(10) })
+                    updateSeries()
+                    seriesHost.addView(HorizontalScrollView(this).apply { addView(line) })
                 }
-                updateSeries()
-                content.addView(HorizontalScrollView(this).apply { addView(line) })
+                val first = groups.values.firstOrNull()
+                if (first != null) showSeries(first) else episodeHost.removeAllViews()
             }
-            content.addView(episodeHost); groups.values.firstOrNull()?.let { showSeries(it) }
+            if (episodes.size > 1) {
+                val order = button("") { }
+                fun orderLabel() { order.text = if (newestFirst) "Newest first" else "Oldest first"; order.contentDescription = "Episode order: ${order.text}. Select to change." }
+                order.setOnClickListener { newestFirst = !newestFirst; store.oldestFirst(orderKey, !newestFirst); orderLabel(); buildSeries() }
+                orderLabel()
+                pageHeader.addView(order, 1, LinearLayout.LayoutParams(-2, dp(48)).apply { marginEnd = dp(12) })
+            }
+            content.addView(seriesHost); content.addView(episodeHost); buildSeries()
         }
     }
     private fun episode(p: Programme, next: Programme?) {
