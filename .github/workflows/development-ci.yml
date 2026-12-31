@@ -1,0 +1,147 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Beeb — Development CI
+
+on:
+  push:
+    branches: ['**']
+    paths-ignore: ['**/*.md', 'docs/**']
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      verification:
+        description: Debug APK verification
+        required: true
+        type: choice
+        default: full
+        options: [apk-only, with-tests, full]
+
+permissions: {}
+
+jobs:
+  # GitHub retains the original actor's privileges on re-run. Require a fresh event.
+  authorize:
+    if: >-
+      github.run_attempt == '1' &&
+      github.actor == github.triggering_actor &&
+      github.event.sender.type == 'User' &&
+      vars.BEEB_ALLOWED_ACTOR_IDS != '' &&
+      contains(fromJSON(vars.BEEB_ALLOWED_ACTOR_IDS), github.actor_id) &&
+      (
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.head.repo.id == github.event.repository.id &&
+         github.event.pull_request.user.type == 'User' &&
+         contains(fromJSON(vars.BEEB_ALLOWED_ACTOR_IDS), format('{0}', github.event.pull_request.user.id))) ||
+        (github.ref_type == 'branch' && startsWith(github.ref, 'refs/heads/') &&
+         ((github.event_name == 'push' && !github.event.deleted) ||
+          github.event_name == 'workflow_dispatch'))
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      group: ${{ steps.policy.outputs.group }}
+    steps:
+      # Expressions use loose comparisons. Check the entire schema and exact IDs
+      # without checking out or running any code from the proposed revision.
+      - id: policy
+        name: Check numeric account IDs and event sender
+        shell: python
+        env:
+          ALLOWED: ${{ vars.BEEB_ALLOWED_ACTOR_IDS }}
+          ACTOR_ID: ${{ github.actor_id }}
+        run: |
+          import hashlib, json, os, re
+          from pathlib import Path
+
+          env = os.environ
+          ids = json.loads(env["ALLOWED"])
+          if not isinstance(ids, list) or not ids or not all(
+              isinstance(i, str) and re.fullmatch(r"[1-9][0-9]*", i) for i in ids
+          ):
+              raise SystemExit("Expected a nonempty JSON array of positive decimal ID strings")
+          event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
+          actor = env["ACTOR_ID"]
+          if actor not in ids or str(event["sender"]["id"]) != actor:
+              raise SystemExit("Unauthorised event sender")
+          if env["GITHUB_EVENT_NAME"] == "pull_request":
+              pr = event["pull_request"]
+              if (str(pr["user"]["id"]) not in ids or
+                      pr["head"]["repo"]["id"] != event["repository"]["id"]):
+                  raise SystemExit("Unauthorised PR author or repository")
+              group = f'pr-{pr["number"]}'
+          else:
+              # GitHub concurrency groups are case insensitive, Git refs are not.
+              group = "branch-" + hashlib.sha256(env["GITHUB_REF"].encode()).hexdigest()
+          with open(env["GITHUB_OUTPUT"], "a") as output:
+              print(f"group={group}", file=output)
+
+  build:
+    name: Verify Beeb Preview
+    needs: authorize
+    # A failed-job-only re-run may reuse a previous successful prerequisite.
+    if: github.run_attempt == '1' && github.actor == github.triggering_actor
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: beeb-development-${{ needs.authorize.outputs.group }}
+      cancel-in-progress: true
+    env:
+      BUILD_TOOLS: '36.0.0'
+      VERIFICATION: ${{ github.event_name != 'workflow_dispatch' && 'full' || inputs.verification }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          validate-wrappers: true
+          cache-provider: basic
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-37.0" "build-tools;$BUILD_TOOLS"
+
+      - name: Build and verify debug variant
+        shell: bash
+        env:
+          ANDROID_USER_HOME: ${{ runner.temp }}/beeb-android
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p "$ANDROID_USER_HOME"
+          case "$VERIFICATION" in
+            apk-only)   tasks=() ;;
+            with-tests) tasks=(:app:testDebugUnitTest) ;;
+            full)       tasks=(:app:testDebugUnitTest :app:lintDebug) ;;
+            *) echo "Invalid verification selection" >&2; exit 1 ;;
+          esac
+          ./gradlew --no-daemon "${tasks[@]}" :app:assembleDebug
+
+      - name: Verify APK and prepare download
+        id: package
+        run: python3 scripts/development-apk.py
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            ${{ runner.temp }}/beeb-download/${{ steps.package.outputs.name }}.apk
+            ${{ runner.temp }}/beeb-download/${{ steps.package.outputs.name }}.apk.sha256
+            ${{ runner.temp }}/beeb-download/metadata.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 7 }}
+
+      - name: Link artifact
+        env:
+          DOWNLOAD: ${{ steps.upload.outputs.artifact-url }}
+        run: printf '\n[Download APK, checksum and metadata](%s)\n' "$DOWNLOAD" >> "$GITHUB_STEP_SUMMARY"
