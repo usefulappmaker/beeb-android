@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Verify the single Beeb Preview APK and stage only its public download files."""
 
+import argparse
 import hashlib
 import html
 import json
@@ -49,10 +50,36 @@ def inspect_apk(apk, tools):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--prepare", action="store_true")
+    mode.add_argument("--verify-input", action="store_true")
+    mode.add_argument("--persistent", action="store_true")
+    args = parser.parse_args()
     env = os.environ
+    temp = Path(env["RUNNER_TEMP"])
     apk = Path("app/build/outputs/apk/debug/app-debug.apk")
     tools = Path(env["ANDROID_HOME"]) / "build-tools" / env["BUILD_TOOLS"]
+    if args.verify_input:
+        apk = temp / "incoming/beeb-input.bin"
+        if apk.is_symlink() or hashlib.sha256(apk.read_bytes()).hexdigest() != env["INPUT_SHA256"]:
+            raise ValueError("Signing input digest mismatch")
+        inspect_apk(apk, tools)
+        return
+    if args.persistent:
+        apk = temp / "preview.apk"
     metadata = inspect_apk(apk, tools)
+    if args.prepare:
+        digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+        shutil.copyfile(apk, temp / "beeb-input.bin")
+        with open(env["GITHUB_OUTPUT"], "a") as output:
+            print(f"digest={digest}", file=output)
+        with open(env["GITHUB_STEP_SUMMARY"], "a") as summary:
+            print("### Preview awaiting signing approval", file=summary)
+            print(f"\nCommit `{env['GITHUB_SHA']}`\n\nInput SHA-256 `{digest}`", file=summary)
+        return
+    if args.persistent and metadata["certificateSha256"] != env["EXPECTED_CERT"]:
+        raise ValueError("Unexpected development signing certificate")
     pr = env["GITHUB_EVENT_NAME"] == "pull_request"
     event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
     sha = env["GITHUB_SHA"]
@@ -72,7 +99,7 @@ def main():
         label = slug(source)
 
     name = f'Beeb-debug-{label}-v{slug(metadata["versionName"])}-{sha[:12]}-run{run}'
-    directory = Path(env["RUNNER_TEMP"]) / "beeb-download"
+    directory = temp / "beeb-download"
     directory.mkdir()
     download = directory / f"{name}.apk"
     shutil.copyfile(apk, download)
@@ -87,8 +114,10 @@ def main():
         apk=download.name,
         sizeBytes=download.stat().st_size,
         apkSha256=checksum,
-        signing="ephemeral",
+        signing="persistent" if args.persistent else "ephemeral",
         updateCompatibility=(
+            "Updates Preview with this signing certificate and no versionCode downgrade."
+            if args.persistent else
             "Requires the same signing certificate and no versionCode downgrade. "
             "Expect a fresh install on a separate test device or emulator."
         ),
