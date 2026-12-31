@@ -108,7 +108,9 @@ jobs:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-37.0" "build-tools;$BUILD_TOOLS"
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-37.0" "build-tools;$BUILD_TOOLS"
 
       - name: Build and verify debug variant
         shell: bash
