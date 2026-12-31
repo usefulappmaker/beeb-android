@@ -2,9 +2,6 @@
 name: Beeb — Development CI
 
 on:
-  push:
-    branches: ['**']
-    paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
@@ -32,9 +29,8 @@ jobs:
          github.event.pull_request.head.repo.id == github.event.repository.id &&
          github.event.pull_request.user.type == 'User' &&
          contains(fromJSON(vars.BEEB_ALLOWED_ACTOR_IDS), format('{0}', github.event.pull_request.user.id))) ||
-        (github.ref_type == 'branch' && startsWith(github.ref, 'refs/heads/') &&
-         ((github.event_name == 'push' && !github.event.deleted) ||
-          github.event_name == 'workflow_dispatch'))
+        (github.event_name == 'workflow_dispatch' &&
+         github.ref_type == 'branch' && startsWith(github.ref, 'refs/heads/'))
       )
     runs-on: ubuntu-24.04
     timeout-minutes: 3
@@ -74,9 +70,11 @@ jobs:
                       pr["head"]["repo"]["id"] != event["repository"]["id"]):
                   raise SystemExit("Unauthorised PR author or repository")
               group = f'pr-{pr["number"]}'
-          else:
+          elif env["GITHUB_EVENT_NAME"] == "workflow_dispatch" and env["GITHUB_REF"].startswith("refs/heads/"):
               # GitHub concurrency groups are case insensitive, Git refs are not.
               group = "branch-" + hashlib.sha256(env["GITHUB_REF"].encode()).hexdigest()
+          else:
+              raise SystemExit("Expected a pull request or manual branch build")
           with open(env["GITHUB_OUTPUT"], "a") as output:
               print(f"persistent={signing or 'false'}", file=output)
               print(f"group={group}", file=output)

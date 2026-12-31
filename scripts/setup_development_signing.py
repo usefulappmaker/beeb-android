@@ -163,7 +163,7 @@ def remote_setup(repo, store, password, fingerprint):
     }.items():
         gh("secret", "set", name, *protected, data=value)
     gh("variable", "set", FLAG, *target, data=b"true")
-    print("Persistent development signing enabled. Push a fresh build and review its signing request.")
+    print("Persistent signing enabled. Open or update an internal PR, or start a manual branch build.")
 
 
 def main():

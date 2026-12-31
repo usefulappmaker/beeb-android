@@ -7,7 +7,7 @@
 1. Check who can push, manage Actions and change variables in **this repository**. Enable Actions if disabled. Allow the pinned checkout, setup-java, Gradle setup and artifact upload/download actions. Keep default workflow permissions read-only and disable workflow approval of PRs.
 2. Look up each trusted human account. With an authenticated GitHub CLI, run `gh api user --jq '{login,id,type}'` for yourself or `gh api users/LOGIN --jq '{login,id,type}'` for someone else. Check the login and that the type is `User`. Use the numeric account ID, never the commit email or a guess based on a username.
 3. In **Settings → Secrets and variables → Actions → Variables**, create the repository variable `BEEB_ALLOWED_ACTOR_IDS`. The value must be a JSON array of positive decimal strings. For example, `["12345"]` or `["12345","67890"]` with the example numbers replaced. Edit the whole array to add or remove people. Delete the variable or set `[]` to deny everyone. Cancel in-progress runs separately if revoking access.
-4. Push the workflow and its helper together. Use a code or workflow change for the first run. Check **Actions → Beeb — Development CI**. Adoption on the default branch is a separate review decision.
+4. Push the workflow and its helper together. Open a PR between two branches of this repository for the first automatic run. Check **Actions → Beeb — Development CI**. Adoption on the default branch is a separate review decision.
 
 Forks get the committed files. Repository variables, secrets and approvals stay with their owners. An upstream maintainer must choose their own accounts and policy. Check for inherited organisation variables of the same name. Do not grant an organisation-wide allowlist or secrets to untrusted repositories. The default ephemeral mode needs no secrets. Forks can opt in to persistent signing independently.
 
@@ -17,17 +17,16 @@ You can keep incoming PRs open to everyone. In [Actions settings](https://docs.g
 
 | Event | Revision and work | Retention |
 | --- | --- | --- |
-| Branch push | Exact pushed SHA, unit tests, debug lint and debug APK. Skip deletions, tags and changes confined to Markdown or `docs/`. | 7 days |
 | Internal PR opened, synchronized, reopened or ready for review | GitHub's proposed merge SHA, tests, lint and APK. Summary includes the PR head SHA and both branches. Check the PR's Checks tab. Resolve merge conflicts before expecting a merge run. | 3 days |
 | Manual dispatch on a branch | Selected branch's event SHA and verification choice. Tag dispatches are rejected. | 7 days |
 
-Choose **Actions → Beeb — Development CI → Run workflow**, then select any branch containing the workflow. [Manual dispatch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch) first requires the workflow on the default branch. Until then use an authorised push. The only choices are `apk-only`, `with-tests` (APK and JVM tests) and `full` (both plus lint, the default). APK verification always runs.
+Choose **Actions → Beeb — Development CI → Run workflow**, then select any branch containing the workflow. [Manual dispatch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch) first requires the workflow on the default branch. Until then, open or update an eligible internal PR. The only choices are `apk-only`, `with-tests` (APK and JVM tests) and `full` (both plus lint, the default). APK verification always runs.
 
 The event actor's immutable ID must be allowed. For PRs the author must also be allowed, the source must be in this repository and each synchronization must come from an allowed sender. A different pusher is checked afresh. The event gate runs before runner allocation. A short job with no checkout and no token permissions validates the complete array and sender before allowing the build. Missing or empty configuration skips builds. Invalid JSON can fail the job condition, and wrong element types can fail validation. A skipped job is **not evidence that tests ran**.
 
 [Re-runs inherit the original actor's privileges](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs). All jobs require the first attempt and matching actor and triggering actor. Even the original user must start a fresh event. This also blocks re-running just the failed build with an old authorisation result.
 
-Push and manual builds supersede older builds for that exact branch. PRs supersede older builds for the same PR number. A push to an open PR can produce two builds because the branch tip and proposed merge answer different questions. PR metadata edits alone do not run the workflow. There is no emulator, device connection, publishing step or release task.
+Branch and tag pushes have no independent trigger. Pushing commits to the head of an open internal PR triggers merge validation through the PR’s `synchronize` event. A merge into the default branch does not trigger a separate push build. PR builds supersede older runs for the same PR number. Manual builds supersede earlier manual runs for the same branch. PR metadata edits alone do not run the workflow. There is no emulator, device connection, publishing step or release task.
 
 ## Build and verify
 
@@ -87,7 +86,7 @@ Local debug builds in this checkout now use the dedicated key. Only build truste
 
 ### Approving a signing request
 
-Every eligible branch, manual build and internal PR requires a separate **Review deployments** approval for persistent signing. The build can finish without access to the environment. Check the run, actor, source, exact tested commit and complete diff, including all workflows. For PRs review the proposed merge and the head revision. Reject unfamiliar jobs and never approve an altered signing job. A signed APK can replace an existing Preview and access its app data. The transfer expires after one day. Start a new build if it expires.
+Every manual build and eligible internal PR requires a separate **Review deployments** approval for persistent signing. The build can finish without access to the environment. Check the run, actor, source, exact tested commit and complete diff, including all workflows. For PRs review the proposed merge and the head revision. Reject unfamiliar jobs and never approve an altered signing job. A signed APK can replace an existing Preview and access its app data. The transfer expires after one day. Start a new build if it expires.
 
 Only approve the **Sign Beeb Preview** job from the reviewed workflow. Compare the run's workflow with the pinned revision before approval, for example with `git diff TRUSTED_SHA TESTED_SHA -- .github/workflows/` after fetching both commits. To adopt a reviewed workflow update, re-run setup with `--github` from the new pushed revision. The signer's own comparison is a secondary check. A modified workflow could remove that check or request the same environment from another job. GitHub's required reviewer is the independent control. Limit repository write access and protect workflow changes.
 
@@ -103,7 +102,7 @@ These are policy expectations for the reviewed workflow. Verify hosted behaviour
 
 | # | Scenario | Expected result |
 | --- | --- | --- |
-| 1–4 | Allowed push to the CI branch, developer-tools, main or an arbitrary branch with this workflow | Full debug build for an eligible change on each branch. |
+| 1–4 | Push to the CI branch, developer-tools, main or any other branch | No push build. Updates to an open PR are covered by the PR event. |
 | 5 | Allowed manual branch run | Selected tasks once dispatch is registered on the default branch. |
 | 6–8 | Internal feature-to-feature PR, PR to main, or PR update | Full merge validation when both accounts qualify. Supersede the prior run for that PR. |
 | 9–11 | Unauthorised PR, new fork, or unlisted collaborator push | No build under this definition. Fork PRs are excluded even for allowed users. A new fork gets no account grants. |
