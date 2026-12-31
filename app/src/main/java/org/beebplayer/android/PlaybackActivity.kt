@@ -187,7 +187,7 @@ class PlaybackActivity : ComponentActivity() {
             setFractionalTextSize(.040f * captionManager.fontScale)
         }
     }
-    override fun onResume() { super.onResume(); applyCaptionAppearance() }
+    override fun onResume() { super.onResume(); applyCaptionAppearance(); extras.overlay?.setActive(true) }
     private fun supportsUhd(): Boolean = UhdSupport.inspect(this).supported
     private fun badge() { extras.update(currentSkip, next) }
     private fun playNext() {
@@ -212,10 +212,15 @@ class PlaybackActivity : ComponentActivity() {
     private fun restoreCaptions() { settingTemporaryCaptions = true; originalTextParameters?.let { player.trackSelectionParameters = it }; originalTextParameters = null; temporaryUntil = -1; settingTemporaryCaptions = false; extras.dismissTransientNotice() }
     private fun save() { episode?.let { store.update(it, next, player.currentPosition, player.duration) } }
     override fun onSaveInstanceState(outState: Bundle) { outState.putLong("position", player.currentPosition); super.onSaveInstanceState(outState) }
-    override fun onPause() { if (::player.isInitialized) { save(); player.pause() }; super.onPause() }
+    override fun onPause() {
+        extras.overlay?.setActive(false)
+        if (::player.isInitialized) { save(); player.pause() }
+        super.onPause()
+    }
     override fun onDestroy() { alive = false; main.removeCallbacksAndMessages(null); io.shutdownNow(); captionManager.removeCaptioningChangeListener(captionListener); extras.dispose(); player.release(); super.onDestroy() }
     private fun handlePlaybackKey(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_MENU) {
+            if (extras.overlay?.handleMenuKey(event) == true) return true
             if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) extras.qualityDialog()
             return true
         }

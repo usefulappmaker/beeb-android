@@ -1,0 +1,5 @@
+<resources>
+    <string name="show_playback_statistics">Show statistics</string>
+    <string name="hide_playback_statistics">Hide statistics</string>
+    <string name="playback_statistics_title">PLAYBACK STATISTICS</string>
+</resources>

@@ -1,3 +1,19 @@
+# Beeb Preview playback statistics
+
+All 25 JVM tests passed. Debug, instrumentation and unsigned release APKs built successfully. Debug and release lint each reported 46 existing warnings and zero errors. APK inspection confirmed that the panel implementation, sampler and statistics controls are absent from the release build.
+
+On a 1080p Android TV API 31 emulator, all six offline playback tests passed, including MENU cancellation, repeated keys, one-second updates, focus retention and toggling statistics from Received stream. The caption appearance test and the BBC live and on-demand tests passed. Both BBC tests checked that the panel reported HLS.
+
+For physical acceptance, repeat these steps on a live channel and an on-demand programme in Beeb Preview.
+
+1. Start playback. The panel should be off. Press MENU briefly to open Received stream, or select the quality badge with Up, Right and OK from Play/Pause.
+2. Choose Show statistics. The dialogue should close and the panel should update without taking focus. Let the playback controls fade. The panel should remain visible.
+3. Reveal the controls, select subtitles and navigate the timeline. Check that the panel clears the programme header and leaves controls and captions readable.
+4. Hold MENU, then release it. Expect one toggle and no dialogue. If Fire OS intercepts MENU, use Show statistics or Hide statistics in Received stream.
+5. Leave playback with statistics enabled. Start another programme and check that statistics are off. On UHD content, compare the received signal with the TV's own output information separately.
+
+Physical Fire TV behaviour, UHD delivery and TV output mode still require device checks.
+
 # Playback remote navigation
 
 The debug, instrumentation and unsigned release APKs built successfully. All 21 JVM tests passed. Debug and release lint each reported 46 warnings and zero errors, down from 47 warnings.

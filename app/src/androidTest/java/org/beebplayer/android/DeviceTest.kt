@@ -117,6 +117,7 @@ class DeviceTest {
         }
         assertTrue("Native subtitle renderer received BBC caption cues after rewind", cues)
         assertTrue("Captions returned to Off after replay interval", restored)
+        checkHlsStatistics(activity)
         instrument.runOnMainSync { activity.finish() }
     }
 }

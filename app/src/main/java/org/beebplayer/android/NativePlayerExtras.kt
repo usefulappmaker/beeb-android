@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.widget.*
 import androidx.annotation.OptIn
@@ -20,11 +21,20 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Supplementary metadata only. Transport, timeline, settings and subtitles are unmodified Media3 UI. */
+internal interface PlaybackOverlay {
+    fun addDialogAction(builder: AlertDialog.Builder)
+    fun handleMenuKey(event: KeyEvent): Boolean
+    fun cancelMenu()
+    fun setActive(active: Boolean)
+    fun dispose()
+}
+
+/** Supplementary metadata. Transport, timeline, settings and subtitles are unmodified Media3 UI. */
 @OptIn(UnstableApi::class)
 class NativePlayerExtras(context: Context, private val player: ExoPlayer, private val playerView: PlayerView,
                          private val episode: Programme?, title: String, private val nextAction: () -> Unit) : FrameLayout(context) {
     private val header = LinearLayout(context)
+    internal val overlay: PlaybackOverlay?
     private val metadata = LinearLayout(context)
     private var dialog: Dialog? = null
     private var activeSkip: Skip? = null
@@ -73,6 +83,7 @@ class NativePlayerExtras(context: Context, private val player: ExoPlayer, privat
             playerView.subtitleView?.setBottomPaddingFraction(if (visible) .22f else .08f)
         })
         header.visibility = if (visible) VISIBLE else GONE
+        overlay = createPlaybackOverlay(player, this, header)
         update()
     }
     fun show() {
@@ -123,11 +134,20 @@ class NativePlayerExtras(context: Context, private val player: ExoPlayer, privat
     internal fun qualityDialog() {
         val f = player.videoFormat ?: return
         val range = when (f.colorInfo?.colorTransfer) { C.COLOR_TRANSFER_HLG -> "HLG"; C.COLOR_TRANSFER_ST2084 -> "HDR10"; else -> "SDR / unspecified" }
-        present(AlertDialog.Builder(context).setTitle("Received stream").setMessage("${f.width} × ${f.height}\n${f.codecs ?: f.sampleMimeType.orEmpty()}\nHDR: $range\n\n${UhdSupport.inspect(context).description}\n\nCheck the TV's HDR status for its output mode.").setPositiveButton("Close", null).create())
+        val builder = AlertDialog.Builder(context).setTitle("Received stream")
+            .setMessage("${f.width} × ${f.height}\n${f.codecs ?: f.sampleMimeType.orEmpty()}\nHDR: $range\n\n${UhdSupport.inspect(context).description}\n\nCheck the TV's HDR status for its output mode.")
+            .setPositiveButton("Close", null)
+        overlay?.addDialogAction(builder)
+        present(builder.create())
+    }
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) overlay?.cancelMenu()
     }
     internal fun debugDialogShowing(): Boolean { check(BuildConfig.DEBUG); return dialog?.isShowing == true }
     internal fun debugDismissDialog() { check(BuildConfig.DEBUG); dialog?.dismiss() }
     fun dispose() {
+        overlay?.dispose()
         playerView.setControllerVisibilityListener(null as PlayerView.ControllerVisibilityListener?)
         dialog?.setOnDismissListener(null); dialog?.dismiss(); dialog = null
     }

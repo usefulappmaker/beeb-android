@@ -76,6 +76,14 @@ This is not a Play Store release. Updates must be signed with the same Android k
 - Settings lets you disable captions on rewind and open Android's caption appearance settings.
 - Skip intro/recap appears only during a supplied interval for the actual playing BBC version.
 
+### Playback statistics in Beeb Preview
+
+In the debug build, hold MENU to toggle the statistics panel. A short press still opens **Received stream**. If the remote reserves MENU, select the quality badge with **Up → Right → OK** from Play/Pause, then choose **Show statistics** or **Hide statistics**.
+
+The panel starts off for each playback session. It updates once a second while visible and stays on screen when the controls fade. **Video** shows Media3's reported output size. **Stream** appears when the selected format has a different resolution. Frame rate and average or peak bitrate are declared by the stream. **Received** shows the transfer signal, colour space and reported bit depth. PQ (ST 2084) alone does not establish HDR10 or the TV's physical output mode.
+
+Audio channel counts describe the selected track. Frame counters come from the current video renderer and can reset when it changes. Missing information appears as **N/A**.
+
 ## Live channels on TV home
 
 Open Beeb Settings and select **Add live-channel cards to TV home**. Allow the row if your launcher asks, then enable/reorder **Beeb · Live channels** in its home-channel settings. The landscape cards show current programme artwork; selecting one opens that channel directly, without an episode dialog. Programme cards refresh periodically while the device is online.

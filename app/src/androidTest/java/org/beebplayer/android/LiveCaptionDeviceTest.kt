@@ -29,6 +29,7 @@ class LiveCaptionDeviceTest {
    openQualityWithRemote(a)
    ins.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
    waitFor { a.hasWindowFocus() && a.debugControls().quality.hasFocus() }
+   checkHlsStatistics(a)
   } finally {ins.runOnMainSync {a.finish()}}
  }
 }

@@ -4,8 +4,11 @@ package org.beebplayer.android
 import android.content.Intent
 import android.os.SystemClock
 import android.util.Base64
+import android.view.KeyEvent
 import android.view.KeyEvent.*
 import android.view.View
+import android.view.ViewConfiguration
+import android.widget.TextView
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
@@ -49,6 +52,29 @@ internal fun openQualityWithRemote(activity: PlaybackActivity, pauseBetweenKeys:
     press(KEYCODE_DPAD_CENTER)
     waitFor("Received stream") { controls.debugDialogShowing() && !activity.hasWindowFocus() }
     return details
+}
+
+private fun holdMenu(cancel: Boolean = false) {
+    val start = SystemClock.uptimeMillis()
+    fun send(action: Int, repeat: Int, flags: Int = 0) {
+        ins.sendKeySync(KeyEvent(start, SystemClock.uptimeMillis(), action, KEYCODE_MENU, repeat, 0, -1, 0, flags))
+    }
+    send(ACTION_DOWN, 0)
+    if (!cancel) {
+        SystemClock.sleep(ViewConfiguration.getLongPressTimeout() + 150L)
+        send(ACTION_DOWN, 1, FLAG_LONG_PRESS)
+        send(ACTION_DOWN, 2)
+    }
+    send(ACTION_UP, 0, if (cancel) FLAG_CANCELED else 0)
+    ins.waitForIdleSync()
+}
+
+internal fun checkHlsStatistics(activity: PlaybackActivity) {
+    holdMenu()
+    waitFor("HLS playback statistics") {
+        val text = activity.findViewById<TextView>(R.id.playback_statistics)?.text
+        text != null && text.contains("HLS") && !text.contains("://") && !activity.debugControls().debugDialogShowing()
+    }
 }
 
 @RunWith(AndroidJUnit4::class)
@@ -127,6 +153,56 @@ class PlaybackNavigationDeviceTest {
         waitFor("hidden transport") { !controls.visible && !activity.isFinishing }
         press(KEYCODE_BACK)
         waitFor("player exit") { activity.isFinishing }
+    }
+
+    @Test fun heldMenuTogglesOnceWithoutOpeningDialogueOrTakingFocus() = withPlayer { activity, controls ->
+        fun panel(): TextView? = activity.findViewById(R.id.playback_statistics)
+        ins.runOnMainSync { assertNull(panel()) }
+        holdMenu(cancel = true)
+        SystemClock.sleep(ViewConfiguration.getLongPressTimeout() + 100L)
+        ins.runOnMainSync { assertNull(panel()); assertFalse(controls.debugDialogShowing()) }
+        holdMenu()
+        waitFor("video statistics") { panel()?.text?.contains("320 × 180") == true }
+        lateinit var first: String
+        ins.runOnMainSync {
+            val view = checkNotNull(panel())
+            first = view.text.toString()
+            assertFalse(view.isFocusable || view.isClickable || controls.visible || controls.debugDialogShowing())
+            assertFalse(first.contains("base64"))
+            assertTrue(first.contains("AVC"))
+        }
+        waitFor("updated frame counters", 3500) { panel()?.text.toString().substringAfter("Frames") != first.substringAfter("Frames") }
+        press(KEYCODE_DPAD_CENTER)
+        waitFor("controls above overlay") { controls.visible && controls.play.hasFocus() && (panel()?.y ?: 0f) > controls.quality.height }
+        press(KEYCODE_DPAD_UP)
+        press(KEYCODE_DPAD_RIGHT)
+        waitFor("badge focus with statistics") { controls.quality.hasFocus() }
+        holdMenu()
+        ins.runOnMainSync { assertNull(panel()); assertFalse(controls.debugDialogShowing()); assertTrue(controls.quality.hasFocus()) }
+    }
+
+    @Test fun receivedStreamCanShowAndHideStatisticsWithoutMenuShortcut() = withPlayer { activity, controls ->
+        fun selectAction() {
+            assertReceivedStreamTitle()
+            press(KEYCODE_DPAD_DOWN)
+            press(KEYCODE_DPAD_LEFT)
+            press(KEYCODE_DPAD_CENTER)
+            waitFor("dialogue dismissal") { activity.hasWindowFocus() && !controls.debugDialogShowing() }
+        }
+        openQualityWithRemote(activity)
+        selectAction()
+        waitFor("statistics and restored focus") { activity.findViewById<View>(R.id.playback_statistics) != null && controls.quality.hasFocus() }
+        press(KEYCODE_BACK)
+        waitFor("controls hidden, statistics visible") {
+            !activity.findViewById<View>(androidx.media3.ui.R.id.exo_controller).isShown &&
+                activity.findViewById<View>(R.id.playback_statistics)?.isShown == true
+        }
+        openQualityWithRemote(activity)
+        selectAction()
+        ins.runOnMainSync {
+            assertNull(activity.findViewById<View>(R.id.playback_statistics))
+            assertTrue(activity.debugSnapshot().getBoolean("playing"))
+        }
     }
 
     @Test fun hiddenDirectionsSeekAndRestoreNormalAutoHide() = withPlayer { activity, controls ->
