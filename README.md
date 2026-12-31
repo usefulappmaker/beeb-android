@@ -64,10 +64,11 @@ This is not a Play Store release. Updates must be signed with the same Android k
 ## Controls
 
 - On the focused homepage banner, Left/Right changes the featured programme; OK opens it. Artwork uses a taller frame, capped to fit the TV screen.
-- Playback controls fade after 1.5 seconds during playback.
+- Playback controls fade after 1.5 seconds during playback. Moving focus with the D-pad gives you five seconds after the last direction press.
 - D-pad: move focus. Centre/OK: select. Back: return to the previous page or leave playback.
 - Playback uses Media3's default controls, timeline, settings and subtitle interface.
 - The small quality badge reports received resolution and HDR/HLG. Programme metadata shows title, episode, length, broadcast date and description where supplied. Select the metadata for the full description.
+- From Play/Pause, press Up for programme details, then Right for the quality badge. Press OK to open Received stream. Left returns to programme details and Down from either item returns to Play/Pause. MENU also opens Received stream on remotes that pass it to the app. Back closes the dialogue and restores focus.
 - Press OK to reveal controls. Back dismisses visible controls during playback; Back again leaves the player. Pause keeps the standard controls visible.
 - The episode dialog's Play action is logo-only, with an accessible Play label.
 - The standard rewind button rewinds and temporarily enables English captions if they were Off and a supported track is present. Dedicated remote Rewind does the same. Left also rewinds when the native controls are hidden; when controls are visible it remains available for normal focus/scrubbing navigation.
