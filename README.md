@@ -92,6 +92,8 @@ This uses the Android TV home-channel API. The TV launcher controls visibility a
 
 ## Build from source
 
+For downloadable Beeb Preview APKs, account permissions and signing compatibility, see [Development CI](docs/development-ci.md).
+
 Install Android Studio with the Android SDK Platform 37, Build Tools 36/37 and Platform Tools. Use Android Studio's bundled Java runtime (tested with Java 25); Gradle Wrapper 9.1.0 and Android Gradle Plugin 9.0.1 are pinned. Compile SDK is 37; target SDK is 36. Dependencies come from Google Maven and Maven Central.
 
 Open this folder in Android Studio and let Gradle sync. Or on a Mac with the default Android Studio/SDK locations:

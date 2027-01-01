@@ -1,0 +1,265 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Beeb — Development CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      verification:
+        description: Debug APK verification
+        required: true
+        type: choice
+        default: full
+        options: [apk-only, with-tests, full]
+
+permissions: {}
+
+jobs:
+  # GitHub retains the original actor's privileges on re-run. Require a fresh event.
+  authorize:
+    if: >-
+      github.run_attempt == '1' &&
+      github.actor == github.triggering_actor &&
+      github.event.sender.type == 'User' &&
+      vars.BEEB_ALLOWED_ACTOR_IDS != '' &&
+      contains(fromJSON(vars.BEEB_ALLOWED_ACTOR_IDS), github.actor_id) &&
+      (
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.head.repo.id == github.event.repository.id &&
+         github.event.pull_request.user.type == 'User' &&
+         contains(fromJSON(vars.BEEB_ALLOWED_ACTOR_IDS), format('{0}', github.event.pull_request.user.id))) ||
+        (github.event_name == 'workflow_dispatch' &&
+         github.ref_type == 'branch' && startsWith(github.ref, 'refs/heads/'))
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      group: ${{ steps.policy.outputs.group }}
+      persistent: ${{ steps.policy.outputs.persistent }}
+    steps:
+      # Expressions use loose comparisons. Check the entire schema and exact IDs
+      # without checking out or running any code from the proposed revision.
+      - id: policy
+        name: Check numeric account IDs and event sender
+        shell: python
+        env:
+          ALLOWED: ${{ vars.BEEB_ALLOWED_ACTOR_IDS }}
+          ACTOR_ID: ${{ github.actor_id }}
+          SIGNING: ${{ vars.BEEB_PERSISTENT_DEBUG_SIGNING }}
+        run: |
+          import hashlib, json, os, re
+          from pathlib import Path
+
+          env = os.environ
+          signing = env.get("SIGNING", "")
+          if signing not in ("", "true", "false"):
+              raise SystemExit("BEEB_PERSISTENT_DEBUG_SIGNING must be true or false")
+          ids = json.loads(env["ALLOWED"])
+          if not isinstance(ids, list) or not ids or not all(
+              isinstance(i, str) and re.fullmatch(r"[1-9][0-9]*", i) for i in ids
+          ):
+              raise SystemExit("Expected a nonempty JSON array of positive decimal ID strings")
+          event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
+          actor = env["ACTOR_ID"]
+          if actor not in ids or str(event["sender"]["id"]) != actor:
+              raise SystemExit("Unauthorised event sender")
+          if env["GITHUB_EVENT_NAME"] == "pull_request":
+              pr = event["pull_request"]
+              if (str(pr["user"]["id"]) not in ids or
+                      pr["head"]["repo"]["id"] != event["repository"]["id"]):
+                  raise SystemExit("Unauthorised PR author or repository")
+              group = f'pr-{pr["number"]}'
+          elif env["GITHUB_EVENT_NAME"] == "workflow_dispatch" and env["GITHUB_REF"].startswith("refs/heads/"):
+              # GitHub concurrency groups are case insensitive, Git refs are not.
+              group = "branch-" + hashlib.sha256(env["GITHUB_REF"].encode()).hexdigest()
+          else:
+              raise SystemExit("Expected a pull request or manual branch build")
+          with open(env["GITHUB_OUTPUT"], "a") as output:
+              print(f"persistent={signing or 'false'}", file=output)
+              print(f"group={group}", file=output)
+
+  build:
+    name: Verify Beeb Preview
+    needs: authorize
+    # A failed-job-only re-run may reuse a previous successful prerequisite.
+    if: github.run_attempt == '1' && github.actor == github.triggering_actor
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      digest: ${{ steps.input.outputs.digest }}
+      artifact: ${{ steps.transfer.outputs.artifact-id }}
+    concurrency:
+      group: beeb-development-${{ needs.authorize.outputs.group }}
+      cancel-in-progress: true
+    env:
+      BUILD_TOOLS: '36.0.0'
+      VERIFICATION: ${{ github.event_name != 'workflow_dispatch' && 'full' || inputs.verification }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          validate-wrappers: true
+          cache-provider: basic
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+
+      - name: Install Android SDK packages
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-37.0" "build-tools;$BUILD_TOOLS"
+
+      - name: Build and verify debug variant
+        shell: bash
+        env:
+          ANDROID_USER_HOME: ${{ runner.temp }}/beeb-android
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p "$ANDROID_USER_HOME"
+          case "$VERIFICATION" in
+            apk-only)   tasks=() ;;
+            with-tests) tasks=(:app:testDebugUnitTest) ;;
+            full)       tasks=(:app:testDebugUnitTest :app:lintDebug) ;;
+            *) echo "Invalid verification selection" >&2; exit 1 ;;
+          esac
+          ./gradlew --no-daemon "${tasks[@]}" :app:assembleDebug
+
+      - name: Verify APK for signing
+        if: needs.authorize.outputs.persistent == 'true'
+        id: input
+        run: python3 scripts/development-apk.py --prepare
+
+      - name: Transfer verified APK to isolated signer
+        if: needs.authorize.outputs.persistent == 'true'
+        id: transfer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signing-input-${{ github.run_id }}
+          path: ${{ runner.temp }}/beeb-input.bin
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+      - name: Verify APK and prepare ephemeral download
+        if: needs.authorize.outputs.persistent == 'false'
+        id: package
+        run: python3 scripts/development-apk.py
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.authorize.outputs.persistent == 'false'
+        id: upload
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            ${{ runner.temp }}/beeb-download/${{ steps.package.outputs.name }}.apk
+            ${{ runner.temp }}/beeb-download/${{ steps.package.outputs.name }}.apk.sha256
+            ${{ runner.temp }}/beeb-download/metadata.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 7 }}
+
+      - name: Link artifact
+        if: needs.authorize.outputs.persistent == 'false'
+        env:
+          DOWNLOAD: ${{ steps.upload.outputs.artifact-url }}
+        run: printf '\n[Download APK, checksum and metadata](%s)\n' "$DOWNLOAD" >> "$GITHUB_STEP_SUMMARY"
+
+  sign:
+    name: Sign Beeb Preview
+    needs: [authorize, build]
+    if: >-
+      needs.authorize.outputs.persistent == 'true' &&
+      github.run_attempt == '1' && github.actor == github.triggering_actor
+    environment: development-signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: beeb-development-${{ needs.authorize.outputs.group }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+    env:
+      BUILD_TOOLS: '36.0.0'
+      VERIFICATION: ${{ github.event_name != 'workflow_dispatch' && 'full' || inputs.verification }}
+      EXPECTED_CERT: ${{ vars.BEEB_DEBUG_CERT_SHA256 }}
+      INPUT_SHA256: ${{ needs.build.outputs.digest }}
+    steps:
+      # No candidate checkout, Gradle, cache restore or candidate scripts here.
+      - name: Load the administrator-reviewed verifier and check workflow identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRUSTED: ${{ vars.BEEB_SIGNING_REVISION }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact }}
+        shell: bash
+        run: |
+          [[ "$TRUSTED" =~ ^[0-9a-f]{40}$ && "$EXPECTED_CERT" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ && "$INPUT_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          api="repos/$GITHUB_REPOSITORY/contents"
+          file=".github/workflows/development-ci.yml"
+          gh api -H 'Accept: application/vnd.github.raw+json' "$api/$file?ref=$TRUSTED" > "$RUNNER_TEMP/trusted.yml"
+          gh api -H 'Accept: application/vnd.github.raw+json' "$api/$file?ref=$GITHUB_SHA" > "$RUNNER_TEMP/current.yml"
+          cmp "$RUNNER_TEMP/trusted.yml" "$RUNNER_TEMP/current.yml"
+          gh api -H 'Accept: application/vnd.github.raw+json' "$api/scripts/development-apk.py?ref=$TRUSTED" > "$RUNNER_TEMP/verify.py"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;$BUILD_TOOLS"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/incoming
+
+      - name: Verify input digest, signature and debug package
+        run: python3 -I "$RUNNER_TEMP/verify.py" --verify-input
+
+      - name: Sign only the verified APK
+        shell: bash
+        env:
+          KEYSTORE: ${{ secrets.BEEB_DEBUG_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.BEEB_DEBUG_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.BEEB_DEBUG_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.BEEB_DEBUG_KEY_PASSWORD }}
+        run: |
+          set -eu
+          : "${KEYSTORE:?Missing development keystore}" "${STORE_PASSWORD:?Missing store password}"
+          : "${KEY_ALIAS:?Missing development alias}" "${KEY_PASSWORD:?Missing key password}"
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/preview.XXXXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$key"
+          unset KEYSTORE
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" sign \
+            --v1-signing-enabled false --v2-signing-enabled true --v4-signing-enabled false \
+            --ks "$key" --ks-type PKCS12 --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out "$RUNNER_TEMP/preview.apk" "$RUNNER_TEMP/incoming/beeb-input.bin"
+
+      - name: Verify expected certificate and prepare persistent download
+        id: package
+        run: python3 -I "$RUNNER_TEMP/verify.py" --persistent
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            ${{ runner.temp }}/beeb-download/${{ steps.package.outputs.name }}.apk
+            ${{ runner.temp }}/beeb-download/${{ steps.package.outputs.name }}.apk.sha256
+            ${{ runner.temp }}/beeb-download/metadata.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 7 }}
+
+      - name: Link signed artifact
+        env:
+          DOWNLOAD: ${{ steps.upload.outputs.artifact-url }}
+        run: printf '\n[Download signed APK, checksum and metadata](%s)\n' "$DOWNLOAD" >> "$GITHUB_STEP_SUMMARY"
