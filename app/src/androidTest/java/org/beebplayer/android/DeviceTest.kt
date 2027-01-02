@@ -68,14 +68,14 @@ class DeviceTest {
         val stream = api.stream(p, false)
         assertTrue(stream.url.startsWith("https://")); assertTrue(stream.version.isNotEmpty())
         val instrument = InstrumentationRegistry.getInstrumentation()
-        val diagnostic = context.filesDir.resolve("playback-diagnostic.json")
-        diagnostic.delete()
         val activity = instrument.startActivitySync(Intent(context, PlaybackActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("episode", p.json().toString()).putExtra("restart", true)) as PlaybackActivity
         val deadline = System.currentTimeMillis() + 90_000
         var decoded = false
         while (System.currentTimeMillis() < deadline) {
             Thread.sleep(1000)
-            val j = runCatching { JSONObject(diagnostic.readText()) }.getOrNull() ?: continue
+            // The diagnostic file changes only on player events, not as playback advances.
+            lateinit var j: JSONObject
+            instrument.runOnMainSync { j = activity.debugSnapshot() }
             if (j.optInt("height") > 0 && j.optLong("positionMs") > 1000) { decoded = true; break }
             if (j.optString("failure").isNotEmpty()) error("Native player failed: ${j.optString("failure")} ${j.optString("failureDetail")}")
         }
@@ -91,7 +91,7 @@ class DeviceTest {
         Thread.sleep(2500)
         instrument.runOnMainSync { ui = activity.debugSnapshot() }
         assertFalse("Transport must fade during playback", ui.optBoolean("controlsVisible"))
-        instrument.runOnMainSync { activity.debugControls().show(); activity.debugControls().quality.performClick() }
+        openQualityWithRemote(activity)
         Thread.sleep(2000)
         var open = false
         instrument.runOnMainSync { open = activity.debugControls().debugDialogShowing(); activity.debugControls().debugDismissDialog() }
@@ -117,6 +117,7 @@ class DeviceTest {
         }
         assertTrue("Native subtitle renderer received BBC caption cues after rewind", cues)
         assertTrue("Captions returned to Off after replay interval", restored)
+        checkHlsStatistics(activity)
         instrument.runOnMainSync { activity.finish() }
     }
 }

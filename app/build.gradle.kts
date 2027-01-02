@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins { id("com.android.application") }
 android {
     namespace = "org.beebplayer.android"
@@ -6,6 +8,26 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { buildConfig = true; resValues = true }
     val keyPath = providers.environmentVariable("BEEB_KEYSTORE_PATH").orNull
+    // Opt in per checkout. Hosted builds always use a disposable Gradle signer.
+    if (!providers.environmentVariable("CI").isPresent && !providers.environmentVariable("GITHUB_ACTIONS").isPresent) {
+        val local = rootProject.file("local.properties")
+        val properties = Properties()
+        if (local.isFile) local.inputStream().use { properties.load(it) }
+        properties.getProperty("beeb.debugKeyId")?.let { id ->
+            require(id.matches(Regex("[a-z0-9_-][a-z0-9_.-]*/[a-z0-9_-][a-z0-9_.-]*")))
+            val dir = File(System.getProperty("user.home"), ".android/beeb/$id")
+            val password = File(dir, "password").readText().trim()
+            val key = File(dir, "beeb-development.p12")
+            require(key.isFile && password.isNotEmpty()) { "Restore the Beeb Preview signing identity from backup" }
+            signingConfigs.getByName("debug") {
+                storeFile = key
+                storeType = "PKCS12"
+                storePassword = password
+                keyAlias = "beeb-development"
+                keyPassword = password
+            }
+        }
+    }
     signingConfigs {
         if (keyPath != null) create("localRelease") {
             storeFile = file(keyPath)

@@ -19,7 +19,9 @@ def main():
             continue
         if path.is_symlink():
             raise SystemExit('Refusing symlink in source tree')
-        if path.suffix not in EXTENSIONS and relative.as_posix() not in {'.gitignore', 'gradlew', 'gradle/wrapper/gradle-wrapper.jar'}:
+        if path.suffix not in EXTENSIONS and relative.as_posix() not in {
+            '.gitignore', '.github/workflows/development-ci.yml', 'gradlew', 'gradle/wrapper/gradle-wrapper.jar',
+        }:
             raise SystemExit('Unexpected source artefact: ' + relative.as_posix())
         data = path.read_bytes()
         if re.search(rb'/(?:Users|home)/[A-Za-z0-9_.-]+/', data):

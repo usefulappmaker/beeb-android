@@ -25,6 +25,11 @@ class LiveCaptionDeviceTest {
    waitFor {a.debugSnapshot().optInt("captionSamples")>0 && a.debugSnapshot().optLong("positionMs")>1000 && a.debugSnapshot().optInt("height")>0}
    ins.runOnMainSync {assertEquals("",a.debugSnapshot().optString("failure"))}
    val bitmap=ins.uiAutomation.takeScreenshot()!!;val f=context.getExternalFilesDir(null)!!.resolve("refinements/04-live-native-subtitles.png");f.parentFile!!.mkdirs();f.outputStream().use {bitmap.compress(Bitmap.CompressFormat.PNG,100,it)};bitmap.recycle()
+   waitFor { !a.debugControls().visible }
+   openQualityWithRemote(a)
+   ins.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+   waitFor { a.hasWindowFocus() && a.debugControls().quality.hasFocus() }
+   checkHlsStatistics(a)
   } finally {ins.runOnMainSync {a.finish()}}
  }
 }

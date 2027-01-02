@@ -31,6 +31,16 @@ import androidx.media3.ui.PlayerView
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
+internal enum class DirectionAction { REWIND, FORWARD, REVEAL, NAVIGATE }
+
+// A skip or next-episode button can remain on screen after the transport fades.
+internal fun directionAction(key: Int, controlsVisible: Boolean, extraFocused: Boolean): DirectionAction = when {
+    controlsVisible || extraFocused -> DirectionAction.NAVIGATE
+    key == KeyEvent.KEYCODE_DPAD_LEFT -> DirectionAction.REWIND
+    key == KeyEvent.KEYCODE_DPAD_RIGHT -> DirectionAction.FORWARD
+    else -> DirectionAction.REVEAL
+}
+
 @OptIn(UnstableApi::class)
 class PlaybackActivity : ComponentActivity() {
     private lateinit var api: BbcApi
@@ -85,7 +95,7 @@ class PlaybackActivity : ComponentActivity() {
         val root = object : FrameLayout(this) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean = if (handlePlaybackKey(event)) true else super.dispatchKeyEvent(event)
         }.apply { setBackgroundColor(Color.BLACK) }
-        view = PlayerView(this).apply { player = this@PlaybackActivity.player; useController = true; controllerShowTimeoutMs = 1500; controllerAutoShow = true; setShowSubtitleButton(true); keepScreenOn = true }
+        view = PlayerView(this).apply { player = this@PlaybackActivity.player; useController = true; controllerShowTimeoutMs = NativePlayerExtras.NORMAL_TIMEOUT_MS; controllerAutoShow = true; setShowSubtitleButton(true); keepScreenOn = true }
         root.addView(view, FrameLayout.LayoutParams(-1, -1))
         extras = NativePlayerExtras(this, player, view, episode, intent.getStringExtra("title").orEmpty(), ::playNext)
         root.addView(extras, FrameLayout.LayoutParams(-1, -1))
@@ -103,11 +113,11 @@ class PlaybackActivity : ComponentActivity() {
         })
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_READY) { status.visibility = View.GONE; extras.ready(); badge(); extras.scheduleHide() }
+                if (state == Player.STATE_READY) { status.visibility = View.GONE; extras.ready(); badge() }
                 if (state == Player.STATE_ENDED) { episode?.let { store.update(it, next, player.duration, player.duration, true) }; extras.show(); extras.update(currentSkip, next) }
                 diagnostic("state-$state")
             }
-            override fun onIsPlayingChanged(isPlaying: Boolean) { extras.update(); if (isPlaying) extras.scheduleHide() else if (player.playbackState == Player.STATE_READY) extras.show() }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { extras.update(); if (!isPlaying && player.playbackState == Player.STATE_READY) extras.show() }
             override fun onVideoSizeChanged(videoSize: VideoSize) { badge(); diagnostic("video") }
             override fun onTracksChanged(tracks: Tracks) { badge(); diagnostic("tracks") }
             override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) { if (cueGroup.cues.isNotEmpty()) captionSamples++; diagnostic("captions") }
@@ -177,7 +187,7 @@ class PlaybackActivity : ComponentActivity() {
             setFractionalTextSize(.040f * captionManager.fontScale)
         }
     }
-    override fun onResume() { super.onResume(); applyCaptionAppearance() }
+    override fun onResume() { super.onResume(); applyCaptionAppearance(); extras.overlay?.setActive(true) }
     private fun supportsUhd(): Boolean = UhdSupport.inspect(this).supported
     private fun badge() { extras.update(currentSkip, next) }
     private fun playNext() {
@@ -202,25 +212,45 @@ class PlaybackActivity : ComponentActivity() {
     private fun restoreCaptions() { settingTemporaryCaptions = true; originalTextParameters?.let { player.trackSelectionParameters = it }; originalTextParameters = null; temporaryUntil = -1; settingTemporaryCaptions = false; extras.dismissTransientNotice() }
     private fun save() { episode?.let { store.update(it, next, player.currentPosition, player.duration) } }
     override fun onSaveInstanceState(outState: Bundle) { outState.putLong("position", player.currentPosition); super.onSaveInstanceState(outState) }
-    override fun onPause() { if (::player.isInitialized) { save(); player.pause() }; super.onPause() }
+    override fun onPause() {
+        extras.overlay?.setActive(false)
+        if (::player.isInitialized) { save(); player.pause() }
+        super.onPause()
+    }
     override fun onDestroy() { alive = false; main.removeCallbacksAndMessages(null); io.shutdownNow(); captionManager.removeCaptioningChangeListener(captionListener); extras.dispose(); player.release(); super.onDestroy() }
     private fun handlePlaybackKey(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_MENU) {
+            if (extras.overlay?.handleMenuKey(event) == true) return true
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) extras.qualityDialog()
+            return true
+        }
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_MEDIA_REWIND -> { rewind(); return true }
-                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { if (player.isCurrentMediaItemSeekable) player.seekTo(player.currentPosition + 10_000); extras.show(); return true }
+                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { fastForward(); return true }
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { if (player.playWhenReady) player.pause() else player.play(); extras.show(); return true }
                 KeyEvent.KEYCODE_MEDIA_PLAY -> { player.play(); extras.show(); return true }
                 KeyEvent.KEYCODE_MEDIA_PAUSE -> { player.pause(); extras.show(); return true }
-                KeyEvent.KEYCODE_DPAD_LEFT -> if (!extras.visible && !extras.skip.hasFocus()) { rewind(); return true }
-                KeyEvent.KEYCODE_DPAD_RIGHT -> if (!extras.visible && !extras.skip.hasFocus()) { if (player.isCurrentMediaItemSeekable) player.seekTo(player.currentPosition + 10_000); extras.show(); return true }
-            }
-            if (event.keyCode in listOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER)) {
-                if (!extras.visible && !extras.skip.hasFocus()) { extras.show(); return true }
-                extras.show(false)
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    when (directionAction(event.keyCode, extras.visible, extras.hasFocus())) {
+                        DirectionAction.REWIND -> rewind()
+                        DirectionAction.FORWARD -> fastForward()
+                        DirectionAction.REVEAL -> extras.show()
+                        DirectionAction.NAVIGATE -> { extras.navigate(); return false }
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    if (!extras.visible && !extras.hasFocus()) { extras.show(); return true }
+                    view.showController()
+                }
             }
         }
         return false
+    }
+    private fun fastForward() {
+        if (player.isCurrentMediaItemSeekable) player.seekTo(player.currentPosition + 10_000)
+        extras.show()
     }
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     private fun text(value: String, size: Float) = TextView(this).apply { text = value; textSize = size; setTextColor(Color.WHITE); setPadding(dp(16), dp(10), dp(16), dp(10)) }

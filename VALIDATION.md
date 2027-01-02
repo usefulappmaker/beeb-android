@@ -1,3 +1,48 @@
+# Beeb Preview playback statistics
+
+All 25 JVM tests passed. Debug, instrumentation and unsigned release APKs built successfully. Debug and release lint each reported 46 existing warnings and zero errors. APK inspection confirmed that the panel implementation, sampler and statistics controls are absent from the release build.
+
+On a 1080p Android TV API 31 emulator, all six offline playback tests passed, including MENU cancellation, repeated keys, one-second updates, focus retention and toggling statistics from Received stream. The caption appearance test and the BBC live and on-demand tests passed. Both BBC tests checked that the panel reported HLS.
+
+For physical acceptance, repeat these steps on a live channel and an on-demand programme in Beeb Preview.
+
+1. Start playback. The panel should be off. Press MENU briefly to open Received stream, or select the quality badge with Up, Right and OK from Play/Pause.
+2. Choose Show statistics. The dialogue should close and the panel should update without taking focus. Let the playback controls fade. The panel should remain visible.
+3. Reveal the controls, select subtitles and navigate the timeline. Check that the panel clears the programme header and leaves controls and captions readable.
+4. Hold MENU, then release it. Expect one toggle and no dialogue. If Fire OS intercepts MENU, use Show statistics or Hide statistics in Received stream.
+5. Leave playback with statistics enabled. Start another programme and check that statistics are off. On UHD content, compare the received signal with the TV's own output information separately.
+
+Physical Fire TV behaviour, UHD delivery and TV output mode still require device checks.
+
+# Playback remote navigation
+
+The debug, instrumentation and unsigned release APKs built successfully. All 21 JVM tests passed. Debug and release lint each reported 46 warnings and zero errors, down from 47 warnings.
+
+On a 1080p Android TV API 31 emulator, all four offline navigation tests passed. The caption appearance check and the BBC on-demand and live caption integration tests also passed. Both BBC playback tests reached the quality badge with D-pad input. Physical Fire TV acceptance and physical HDR output remain unverified.
+
+Run the offline regression suite on an authorised Android TV emulator with the debug and instrumentation APKs installed. Replace `EMULATOR_SERIAL` with its ADB serial.
+
+```sh
+adb -s EMULATOR_SERIAL shell am instrument -w \
+  -e class org.beebplayer.android.PlaybackNavigationDeviceTest \
+  org.beebplayer.android.debug.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The test APK includes a silent black H.264 clip so the tests can use the real Media3 controller without network access. To recreate the fixture with FFmpeg, run the following from the repository root.
+
+```sh
+mkdir -p app/src/androidTest/assets/fixtures
+ffmpeg -f lavfi -i color=c=black:s=320x180:r=5:d=60 -an -c:v libx264 \
+  -profile:v baseline -g 10 -pix_fmt yuv420p -movflags +faststart app/src/androidTest/assets/fixtures/black-screen-60s.mp4
+```
+
+On a physical TV, repeat the following on a live channel and an on-demand programme with a visible quality badge.
+
+1. Reveal controls with OK. From Play/Pause press Up, pause for two seconds, then press Right. The focus outline should move from programme details to the badge without seeking or hiding.
+2. Select the badge. Received stream should stay open until dismissed. Back should restore badge focus. Left should return to details, OK should open the programme information and Down from either header item should return to Play/Pause.
+3. Try MENU while controls are hidden. If the TV passes the key to the app, the same dialogue should open. While playing, successive Back presses should close the dialogue, hide the controls and leave playback.
+4. Verify the ordinary 1.5-second fade, five seconds after directional navigation and persistent paused controls. Check timeline scrubbing, hidden Left/Right seek, subtitles, Settings and any available Skip or Play next action.
+
 # Android TV 0.1.6 validation
 
 - Signed release APK and debug APK assembled successfully; release and debug Android lint passed.

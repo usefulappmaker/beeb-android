@@ -64,16 +64,25 @@ This is not a Play Store release. Updates must be signed with the same Android k
 ## Controls
 
 - On the focused homepage banner, Left/Right changes the featured programme; OK opens it. Artwork uses a taller frame, capped to fit the TV screen.
-- Playback controls fade after 1.5 seconds during playback.
+- Playback controls fade after 1.5 seconds during playback. Moving focus with the D-pad gives you five seconds after the last direction press.
 - D-pad: move focus. Centre/OK: select. Back: return to the previous page or leave playback.
 - Playback uses Media3's default controls, timeline, settings and subtitle interface.
 - The small quality badge reports received resolution and HDR/HLG. Programme metadata shows title, episode, length, broadcast date and description where supplied. Select the metadata for the full description.
+- From Play/Pause, press Up for programme details, then Right for the quality badge. Press OK to open Received stream. Left returns to programme details and Down from either item returns to Play/Pause. MENU also opens Received stream on remotes that pass it to the app. Back closes the dialogue and restores focus.
 - Press OK to reveal controls. Back dismisses visible controls during playback; Back again leaves the player. Pause keeps the standard controls visible.
 - The episode dialog's Play action is logo-only, with an accessible Play label.
 - The standard rewind button rewinds and temporarily enables English captions if they were Off and a supported track is present. Dedicated remote Rewind does the same. Left also rewinds when the native controls are hidden; when controls are visible it remains available for normal focus/scrubbing navigation.
 - Temporary captions restore the prior selection after playback reaches the pre-rewind position. Changing the native subtitle selection manually cancels that automatic restoration.
 - Settings lets you disable captions on rewind and open Android's caption appearance settings.
 - Skip intro/recap appears only during a supplied interval for the actual playing BBC version.
+
+### Playback statistics in Beeb Preview
+
+In the debug build, hold MENU to toggle the statistics panel. A short press still opens **Received stream**. If the remote reserves MENU, select the quality badge with **Up → Right → OK** from Play/Pause, then choose **Show statistics** or **Hide statistics**.
+
+The panel starts off for each playback session. It updates once a second while visible and stays on screen when the controls fade. **Video** shows Media3's reported output size. **Stream** appears when the selected format has a different resolution. Frame rate and average or peak bitrate are declared by the stream. **Received** shows the transfer signal, colour space and reported bit depth. PQ (ST 2084) alone does not establish HDR10 or the TV's physical output mode.
+
+Audio channel counts describe the selected track. Frame counters come from the current video renderer and can reset when it changes. Missing information appears as **N/A**.
 
 ## Live channels on TV home
 
@@ -82,6 +91,8 @@ Open Beeb Settings and select **Add live-channel cards to TV home**. Allow the r
 This uses the Android TV home-channel API. The TV launcher controls visibility and placement; some Google TV launchers do not expose third-party rows. It cannot guarantee Apple TV’s “press Up from the app icon” Top Shelf behaviour. The Live tab inside Beeb remains available on every supported device.
 
 ## Build from source
+
+For downloadable Beeb Preview APKs, account permissions and signing compatibility, see [Development CI](docs/development-ci.md).
 
 Install Android Studio with the Android SDK Platform 37, Build Tools 36/37 and Platform Tools. Use Android Studio's bundled Java runtime (tested with Java 25); Gradle Wrapper 9.1.0 and Android Gradle Plugin 9.0.1 are pinned. Compile SDK is 37; target SDK is 36. Dependencies come from Google Maven and Maven Central.
 
